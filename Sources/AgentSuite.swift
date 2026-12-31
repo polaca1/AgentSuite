@@ -36,6 +36,8 @@ struct SuiteView: View {
     @State private var tab = 0
     @State private var updatedAt = Date()
     @State private var showClients = false
+    @State private var showAdministration = false
+    @StateObject private var remoteAdmin = RemoteAdminModel()
     @State private var routingInFlight = false
     @State private var gatewayResults: [String: Bool] = [:]
     private var gatewayAvailable: Bool { coordinator?.autoRoute == true && gatewayResults[projectID ?? ""] == true }
@@ -68,6 +70,12 @@ struct SuiteView: View {
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 12) {
                     Divider()
+                    Button {
+                        if let coordinator { agentID = coordinator.id; tab = 1 }
+                    } label: { Label("Chat del coordinador", systemImage: "bubble.left.and.bubble.right") }
+                        .buttonStyle(.borderless).disabled(coordinator == nil)
+                    Button { showAdministration = true } label: { Label("Administración", systemImage: "iphone.and.arrow.forward") }
+                        .buttonStyle(.borderless)
                     Label("Conexión local", systemImage: "externaldrive.connected.to.line.below").font(.caption).foregroundStyle(.secondary)
                     Button { openSkill() } label: { Label("Guía de integración", systemImage: "book.closed") }
                         .buttonStyle(.borderless)
@@ -93,7 +101,13 @@ struct SuiteView: View {
                             Label("\(agents.count) \(agents.count == 1 ? "registrado" : "registrados")", systemImage: "person.2")
                         }.font(.caption)
                         CoordinatorCard(coordinator: coordinator, project: project, gatewayAvailable: gatewayAvailable) {
-                            if let coordinator { agentID = coordinator.id; tab = 0 }
+                            if let coordinator { agentID = coordinator.id; tab = 1 }
+                        }
+                        if coordinator != nil {
+                            Button {
+                                if let coordinator { agentID = coordinator.id; tab = 1 }
+                            } label: { Label("Chat del coordinador", systemImage: "bubble.left.and.bubble.right").frame(maxWidth: .infinity) }
+                                .buttonStyle(.borderedProminent)
                         }
                     }.padding(16)
                     Divider()
@@ -194,6 +208,10 @@ struct SuiteView: View {
         }
         .toolbar {
             ToolbarItem(placement: .automatic) {
+                Button { showAdministration = true } label: { Label("Administración", systemImage: "iphone.and.arrow.forward") }
+                    .help("Vincular y administrar iPhone")
+            }
+            ToolbarItem(placement: .automatic) {
                 Button { showClients.toggle() } label: { Label("Clientes", systemImage: "point.3.connected.trianglepath.dotted") }
                     .help("Estado de las conexiones y clientes")
                     .popover(isPresented: $showClients) {
@@ -248,6 +266,7 @@ struct SuiteView: View {
                     welcomeStep("1", title: "Elige un espacio privado", detail: "La app utiliza un buzón local. Puedes usar la carpeta predeterminada o elegir otra carpeta privada.", symbol: "folder")
                     welcomeStep("2", title: "Conecta tus agentes reales", detail: "Comparte la guía con el coordinador y sus agentes. Cada uno se registra con su propia identidad y publica su progreso.", symbol: "person.2")
                     welcomeStep("3", title: "Pregunta sin inventar respuestas", detail: "El coordinador entrega las preguntas y devuelve las respuestas auténticas. Las sesiones cerradas quedan pendientes; la app no ejecuta modelos automáticamente.", symbol: "bubble.left.and.bubble.right")
+                    welcomeStep("4", title: "Vincula tu iPhone (opcional)", detail: "En Administración, inicia el puente privado y genera un código temporal. No necesitas una cuenta; la conexión requiere HTTPS privado de Tailscale Serve.", symbol: "iphone.and.arrow.forward")
                 }
                 Text("No se necesitan claves API ni permisos privilegiados para el buzón local. Evita carpetas públicas o compartidas.").font(.caption).foregroundStyle(.secondary)
                 HStack {
@@ -260,9 +279,10 @@ struct SuiteView: View {
             .accessibilityLabel("Bienvenida a Agent Suite")
         }
         .onReceive(timer) { _ in reload(); runGateway() }
-        .onChange(of: dataRootPath) { _,_ in projectID = nil; agentID = nil; gatewayResults = [:]; reload() }
+        .onChange(of: dataRootPath) { _,_ in remoteAdmin.stop(); projectID = nil; agentID = nil; gatewayResults = [:]; reload() }
         .onChange(of: projectID) { _,_ in agentID = nil; draft = ""; reload() }
         .onChange(of: agentID) { _,_ in draft = ""; reload() }
+        .sheet(isPresented: $showAdministration) { RemoteAdminView(model: remoteAdmin, root: store.root, project: project, coordinator: coordinator) }
         .alert("No se pudo enviar", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("Aceptar") { error = nil } } message: { Text(error ?? "") }
     }
     func welcomeStep(_ number: String, title: String, detail: String, symbol: String) -> some View {
@@ -440,7 +460,7 @@ struct SuiteView: View {
             return "El coordinador no está disponible. Las preguntas quedan en cola hasta que vuelva a consultar su buzón."
         }
         if target.isUnavailable { return "Este agente no está disponible. El coordinador puede reenviar, pero la respuesta requiere que el agente vuelva a trabajar." }
-        return c.id == target.id ? "El modelo seleccionado es también el coordinador. Debe consultar y responder desde su sesión real." : "El coordinador entrega la pregunta y devuelve la respuesta del agente real."
+        return c.id == target.id ? "Chat general del coordinador: puedes pedir desarrollo o coordinación. Debe consultar y responder desde su sesión real; no se despierta automáticamente." : "El coordinador entrega la pregunta y devuelve la respuesta del agente real."
     }
     func messageState(_ m: Message, agent: Agent) -> String {
         if visibleMessages.contains(where: { $0.author == "agent" && $0.replyTo == m.id }) { return "Respondido" }

@@ -1,8 +1,15 @@
 # Agent Suite
 
-**A native macOS workspace for coordinating cooperative AI agents.**
+**A native macOS and iPhone workspace for coordinating cooperative AI agents.**
 
-See what your agents report, organize them by projects and models, and queue questions without keeping every model interface in view. Agent Suite is a Spanish-language SwiftUI app with a local JSON protocol and a lightweight Python skill. It does not run models itself.
+| Platform | Preview |
+|---|---|
+| macOS | [1.5](https://github.com/polaca1/AgentSuite/releases/tag/macos-v1.5) |
+| iPhone / iOS | [0.1.0](https://github.com/polaca1/AgentSuite/releases/tag/ios-v0.1.0) |
+
+The iPhone companion is in [iOS/](iOS/README.md). Pair with an eight-digit one-time code or QR after you enable a trusted private HTTPS transport. No Agent Suite account is required. The iOS IPA must be signed before installation; physical pairing is not verified.
+
+See what your agents report, organize them by projects and models, and queue questions without keeping every model interface in view. Agent Suite is a Spanish-language SwiftUI app with a local JSON protocol and a lightweight Python skill. It does not run models itself. An optional private iPhone bridge uses a local loopback service.
 
 ## What it does
 
@@ -12,7 +19,7 @@ See what your agents report, organize them by projects and models, and queue que
 - Historical reviewer profiles, with questions queued until a real session claims them.
 - Optional passive local message routing, enabled explicitly per coordinator.
 
-No bundled project history, user messages, model sessions, or personal credentials are included.
+No bundled project history, user messages, model sessions, paired devices, or personal credentials are included.
 
 ## Get started
 
@@ -51,7 +58,7 @@ See the [protocol documentation](docs/protocol.md).
 
 ## Privacy and permissions
 
-Agent Suite needs access only to the selected local data directory and its bundled helper. It does not require Accessibility, Screen Recording, Full Disk Access, API keys, or network access for its working local dashboard. Use a directory that is private to your OS account. Do not place it in a shared drive or a public repository. Local records are not a cryptographically authenticated identity; do not grant command authorization based only on their contents.
+Agent Suite needs access only to the selected local data directory and its bundled helpers. The optional iPhone bridge stores private pairing state separately under Application Support and uses Tailscale Serve only when enabled. It does not require Accessibility, Screen Recording, Full Disk Access, API keys, or network access for its working local dashboard. Use a directory that is private to your OS account. Do not place it in a shared drive or a public repository. Local records are not a cryptographically authenticated identity; do not grant command authorization based only on their contents.
 
 Do not store secrets, private prompts, credentials, personal logs or sensitive material in progress records. Agent Suite never reads unrelated provider sessions or histories.
 
@@ -73,3 +80,9 @@ Agent Suite permite consultar proyectos, coordinadores, modelos, agentes y bots 
 Public release candidate. An optional Apple Silicon preview is experimental and has not been manually play-tested; build from source when possible. The source is shared for inspection; no open-source license has been granted in this repository yet. No screenshots are included because the available working data is private.
 
 Design references: [Apple HIG: onboarding](https://developer.apple.com/design/human-interface-guidelines/onboarding), [GitHub: about READMEs](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-readmes).
+
+## Optional iPhone pairing (macOS 1.5)
+
+Open Administration, enter your exact private Tailscale Serve HTTPS hostname ending in `.ts.net`, and configure private Serve separately to forward to `127.0.0.1:8765`. Do not use Funnel or public exposure. The app does not configure Tailscale or require an account beyond your chosen transport. The bridge starts only when you click Start, verifies the loopback health endpoint, and generates a temporary eight-digit code/QR expiring after two minutes. Use the iPhone app to scan the QR or enter the host and code; manage or revoke devices in Administration. Stop the bridge whenever you do not need it. The public copy does not bundle a provider-specific development runner. Mobile requests go to the project's real registered coordinator and remain queued until handled; pairing alone does not grant authorization for edits, CLI or provider calls. No automatic startup is installed.
+
+**Pairing scope:** the paired phone can access every project and recent conversation in the selected Agent Suite mailbox (up to 100 records per target). Pair only a device you control. Revoke devices from Administration. Older chat history remains local.
