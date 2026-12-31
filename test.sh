@@ -10,3 +10,5 @@ python3 -B Tests/test_helper.py
 xcrun swiftc -parse-as-library Sources/RemoteEndpoint.swift Tests/RemoteEndpointTests.swift -o "$T/endpoint-tests"
 "$T/endpoint-tests"
 python3 -B RemoteBridge/test_bridge.py
+xcrun swiftc -parse-as-library -framework SwiftUI -framework AppKit Sources/Store.swift Sources/GlobalCoordinator.swift Tests/GlobalCoordinatorTests.swift -o "$T/global-tests"
+"$T/global-tests"

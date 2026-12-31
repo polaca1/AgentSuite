@@ -16,7 +16,7 @@ import plistlib,sys
 from pathlib import Path
 p,q=map(Path,sys.argv[1:]);v=plistlib.loads(p.read_bytes());v.update(plistlib.loads(q.read_bytes()));p.write_bytes(plistlib.dumps(v))
 PY
-xcrun swiftc -swift-version 5 -parse-as-library -O -framework SwiftUI -framework AppKit -framework CoreImage Sources/Store.swift Sources/RemoteEndpoint.swift Sources/RemoteAdmin.swift Sources/AgentSuite.swift -o "$A/Contents/MacOS/AgentSuite"
+xcrun swiftc -swift-version 5 -parse-as-library -O -framework SwiftUI -framework AppKit -framework CoreImage Sources/Store.swift Sources/RemoteEndpoint.swift Sources/GlobalCoordinator.swift Sources/RemoteAdmin.swift Sources/AgentSuite.swift -o "$A/Contents/MacOS/AgentSuite"
 codesign --force --sign - "$A"
 codesign --verify --deep --strict "$A"
 mkdir -p "$OUT"

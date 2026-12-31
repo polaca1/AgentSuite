@@ -1,13 +1,6 @@
 # Agent Suite
 
-**A native macOS and iPhone workspace for coordinating cooperative AI agents.**
-
-| Platform | Preview |
-|---|---|
-| macOS | [1.5](https://github.com/polaca1/AgentSuite/releases/tag/macos-v1.5) |
-| iPhone / iOS | [0.1.0](https://github.com/polaca1/AgentSuite/releases/tag/ios-v0.1.0) |
-
-The iPhone companion is in [iOS/](iOS/README.md). Pair with an eight-digit one-time code or QR after you enable a trusted private HTTPS transport. No Agent Suite account is required. The iOS IPA must be signed before installation; physical pairing is not verified.
+**A native macOS workspace for coordinating cooperative AI agents.**
 
 See what your agents report, organize them by projects and models, and queue questions without keeping every model interface in view. Agent Suite is a Spanish-language SwiftUI app with a local JSON protocol and a lightweight Python skill. It does not run models itself. An optional private iPhone bridge uses a local loopback service.
 
@@ -86,3 +79,11 @@ Design references: [Apple HIG: onboarding](https://developer.apple.com/design/hu
 Open Administration, enter your exact private Tailscale Serve HTTPS hostname ending in `.ts.net`, and configure private Serve separately to forward to `127.0.0.1:8765`. Do not use Funnel or public exposure. The app does not configure Tailscale or require an account beyond your chosen transport. The bridge starts only when you click Start, verifies the loopback health endpoint, and generates a temporary eight-digit code/QR expiring after two minutes. Use the iPhone app to scan the QR or enter the host and code; manage or revoke devices in Administration. Stop the bridge whenever you do not need it. The public copy does not bundle a provider-specific development runner. Mobile requests go to the project's real registered coordinator and remain queued until handled; pairing alone does not grant authorization for edits, CLI or provider calls. No automatic startup is installed.
 
 **Pairing scope:** the paired phone can access every project and recent conversation in the selected Agent Suite mailbox (up to 100 records per target). Pair only a device you control. Revoke devices from Administration. Older chat history remains local.
+
+## Global coordinator (macOS 1.6)
+
+The General → Coordinador global tab is independent of projects. It queues requests to create, organize or delegate work and displays the actual coordinator's reported status and genuine replies. New projects appear only upon real registration. The app does not run provider commands or automatically create projects. A locally authorized coordinator must review each request; provider-specific development runners are not bundled in the public build.
+
+### Safe bridge update
+
+Stop only the bridge you own, then close and update the app. Preserve the existing mailbox and private pairing-state directory, including its database. Restart the bridge using exactly the previous local projects root, state directory and approved private HTTPS hostname. Do not delete the database, reset pairings, change Tailscale settings or expose the service publicly. Check local health and the previously linked iPhone; if updating fails, stop the new process and roll back using the same state directory.

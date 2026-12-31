@@ -20,9 +20,28 @@ struct Profile: Codable, Identifiable {
 struct Message: Codable, Identifiable {
     let id: String; let author: String; let body: String; let createdAt: String; let replyTo: String?; let status: String?
     var isUser: Bool { author == "user" }
+    var visible: Bool { isUser || (author == "agent" && status == "answered") }
+    var globalLabel: String {
+        if !isUser { return status == "answered" ? "Respuesta real del coordinador" : "Estado no confirmado" }
+        return ["queued":"Pendiente de revisión en el Mac","delivered":"Aceptado localmente por el coordinador real; pendiente de respuesta","answered":"Respondido"][status ?? ""] ?? "Estado no confirmado"
+    }
     var label: String { ["transferred":"Asignado a una sesión real","queued":"Pendiente del coordinador","delivered":"Entregado al agente","awaitingRelay":"Respuesta pendiente de relé","answered":"Respondido"][status ?? ""] ?? (isUser ? "Estado no confirmado" : "Respuesta real") }
 }
 struct Messages: Codable { let messages: [Message] }
+struct GlobalCoordinator: Codable {
+    let id: String; let displayName: String; let provider: String?; let model: String?; let status: String; let updatedAt: String?
+    var available: Bool {
+        guard ["working","waiting"].contains(status), let raw = updatedAt else { return false }
+        let iso = ISO8601DateFormatter(); iso.formatOptions = [.withInternetDateTime,.withFractionalSeconds]
+        guard let date = iso.date(from:raw) ?? ISO8601DateFormatter().date(from:raw) else { return false }
+        return abs(Date().timeIntervalSince(date)) <= 300
+    }
+    var availabilityLabel: String {
+        if available { return status == "working" ? "Trabajando · señal reciente" : "En espera · señal reciente" }
+        return "Sin señal activa"
+    }
+}
+struct GlobalMessages: Codable { let messages: [Message]; let coordinator: GlobalCoordinator? }
 struct MessageReceipt: Codable { let message: Message }
 struct LogoutReceipt: Codable { let revoked: Bool }
 enum BridgeError: LocalizedError {
@@ -113,6 +132,12 @@ final class Bridge {
         return p
     }
     func logout() async throws { let r: LogoutReceipt = try await request("v1/logout",method:"POST",json:[:]); guard r.revoked else { throw BridgeError.rejected } }
+    func globalMessages() async throws -> GlobalMessages { try await request("v1/coordinator/messages") }
+    func postGlobal(body: String) async throws -> MessageReceipt {
+        let body = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty, body.utf8.count <= 8000 else { throw BridgeError.rejected }
+        return try await request("v1/coordinator/messages",method:"POST",json:["body":body])
+    }
     func snapshot() async throws -> Snapshot { try await request("v1/snapshot") }
     private func channel(_ p: String,_ id: String,_ profile: Bool) throws -> String {
         guard Endpoint.safeID(p), Endpoint.safeID(id) else { throw BridgeError.missing }

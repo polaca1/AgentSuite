@@ -29,6 +29,9 @@ struct SuiteView: View {
     @State private var deliveries: [Delivery] = []
     @State private var relays: [Relay] = []
     private var visibleMessages: [Message] { store.visibleMessages(messages, deliveries: deliveries, relays: relays) }
+    private let globalSelectionID = "agent-suite:global"
+    @StateObject private var globalCoordinator = GlobalCoordinatorModel()
+    private var globalSelected: Bool { projectID == globalSelectionID }
     @State private var projectID: String?
     @State private var agentID: String?
     @State private var draft = ""
@@ -59,6 +62,10 @@ struct SuiteView: View {
     var body: some View {
         NavigationSplitView {
             List(selection: $projectID) {
+                Section("General") {
+                    Label("Coordinador global", systemImage: "person.crop.circle.badge.checkmark")
+                        .tag(globalSelectionID)
+                }
                 Section("Proyectos") {
                     ForEach(projects) { p in
                         Label(p.name, systemImage: p.id == projectID ? "folder.fill" : "folder")
@@ -88,7 +95,10 @@ struct SuiteView: View {
             .navigationTitle("Agent Suite")
             .navigationSplitViewColumnWidth(min: 190, ideal: 220)
         } content: {
-            if let project {
+            if globalSelected {
+                GlobalCoordinatorOverview(model: globalCoordinator, projects: projects) { projectID = $0 }
+                    .navigationSplitViewColumnWidth(min: 300, ideal: 340)
+            } else if let project {
                 VStack(spacing: 0) {
                     VStack(alignment: .leading, spacing: 14) {
                         HStack(alignment: .firstTextBaseline) {
@@ -171,7 +181,9 @@ struct SuiteView: View {
                     .navigationSplitViewColumnWidth(min: 300, ideal: 340)
             }
         } detail: {
-            if let profile {
+            if globalSelected {
+                GlobalCoordinatorChat(model: globalCoordinator, root: store.root)
+            } else if let profile {
                 profilePanel(profile)
             } else if let agent {
                 VStack(alignment: .leading, spacing: 0) {
@@ -278,9 +290,9 @@ struct SuiteView: View {
             }.padding(28).frame(width: 520)
             .accessibilityLabel("Bienvenida a Agent Suite")
         }
-        .onReceive(timer) { _ in reload(); runGateway() }
-        .onChange(of: dataRootPath) { _,_ in remoteAdmin.stop(); projectID = nil; agentID = nil; gatewayResults = [:]; reload() }
-        .onChange(of: projectID) { _,_ in agentID = nil; draft = ""; reload() }
+        .onReceive(timer) { _ in reload(); runGateway(); if globalSelected { globalCoordinator.refresh(root: store.root) } }
+        .onChange(of: dataRootPath) { _,_ in remoteAdmin.stop(); globalCoordinator.reset(root: store.root); projectID = nil; agentID = nil; gatewayResults = [:]; reload() }
+        .onChange(of: projectID) { _,_ in agentID = nil; draft = ""; reload(); if globalSelected { globalCoordinator.refresh(root: store.root) } }
         .onChange(of: agentID) { _,_ in draft = ""; reload() }
         .sheet(isPresented: $showAdministration) { RemoteAdminView(model: remoteAdmin, root: store.root, project: project, coordinator: coordinator) }
         .alert("No se pudo enviar", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) { Button("Aceptar") { error = nil } } message: { Text(error ?? "") }
@@ -324,9 +336,11 @@ struct SuiteView: View {
     }
     func reload() {
         projects = store.projects()
-        if !projects.contains(where: {$0.id == projectID}) { projectID = projects.first?.id }
-        agents = projectID.map { store.agents($0) } ?? []
-        profiles = projectID.map { store.profiles($0) } ?? []
+        if projectID != globalSelectionID && !projects.contains(where: {$0.id == projectID}) {
+            projectID = projects.first?.id ?? globalSelectionID
+        }
+        agents = globalSelected ? [] : projectID.map { store.agents($0) } ?? []
+        profiles = globalSelected ? [] : projectID.map { store.profiles($0) } ?? []
         if !agents.contains(where: {$0.id == agentID}) && !profiles.contains(where: {$0.selectionID == agentID}) {
             agentID = agents.first?.id ?? profiles.first?.selectionID
         }

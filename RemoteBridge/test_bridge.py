@@ -7,6 +7,8 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import subprocess
+import sys
 import threading
 import time
 import unittest
@@ -142,6 +144,52 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(messages[-1]["body"],"519")
         self.fail(429,self.auth.queue_message,self.store,"p","a",False,"blocked")
         self.assertEqual(len(self.store.agent_messages("p","a")),100)
+    def test_global_chat_claim_and_real_reply(self):
+        self.assertEqual(self.store.global_messages(),{"coordinator":None,"messages":[]})
+        q=self.auth.queue_global(self.store,"  Create a project  ")
+        mid=q["id"]
+        rid=str(uuid.uuid4())
+        self.assertEqual(q["body"],"Create a project")
+        self.assertEqual(q["status"],"queued")
+        self.assertEqual(len(self.store.projects()),1)
+        self.add(".coordinator/coordinator.json",{"id":"local-worker","displayName":"Coordinator","provider":"codex","model":"unknown","status":"ready","updatedAt":iso(),"privateThought":"not exposed"})
+        answer={"id":rid,"requestID":mid,"coordinatorID":"local-worker","author":"agent","body":"Real approved result","createdAt":iso(),"replyTo":mid}
+        self.add(f".coordinator/replies/{mid}.json",answer)
+        self.assertEqual(len(self.store.global_messages()["messages"]),1)
+        self.add(f".coordinator/claims/{mid}.json",{"id":mid,"coordinatorID":"wrong","claimedAt":iso()})
+        self.assertEqual(self.store.global_messages()["messages"][0]["status"],"delivered")
+        self.assertEqual(len(self.store.global_messages()["messages"]),1)
+        self.add(f".coordinator/claims/{mid}.json",{"id":mid,"coordinatorID":"local-worker","claimedAt":iso()})
+        chat=self.store.global_messages()
+        self.assertEqual(len(chat["messages"]),2)
+        self.assertEqual([m["status"] for m in chat["messages"]],["answered","answered"])
+        self.assertEqual(chat["messages"][1]["body"],"Real approved result")
+        self.assertNotIn("privateThought",str(chat))
+        # Historical reply survives local coordinator rotation.
+        self.add(".coordinator/coordinator.json",{"id":"new-worker","displayName":"Coordinator","provider":"codex","model":"unknown","status":"ready","updatedAt":iso()})
+        self.assertEqual(len(self.store.global_messages()["messages"]),2)
+    def test_global_symlink_and_quota(self):
+        outside=self.base/"outside"
+        outside.mkdir()
+        (self.root/".coordinator").symlink_to(outside,target_is_directory=True)
+        with self.assertRaises((OSError,ValueError)):
+            self.auth.queue_global(self.store,"cannot escape")
+        self.assertEqual(list(outside.iterdir()),[])
+        (self.root/".coordinator").unlink()
+        with patch("bridge.MAX_TARGET_FILES",1):
+            self.auth.queue_global(self.store,"one")
+            self.fail(429,self.auth.queue_global,self.store,"two")
+        self.assertEqual(len(self.store.global_messages()["messages"]),1)
+    def test_global_cli(self):
+        args=[sys.executable,"-I",str(Path(__file__).with_name("bridge.py")),
+              "--root",str(self.root),"--state-dir",str(self.base/"private")]
+        result=subprocess.run(args+["global-send"],input=json.dumps({"body":"Local Mac"}).encode(),capture_output=True,check=True)
+        self.assertEqual(json.loads(result.stdout)["message"]["status"],"queued")
+        result=subprocess.run(args+["global-read"],capture_output=True,check=True)
+        self.assertEqual(json.loads(result.stdout)["messages"][0]["body"],"Local Mac")
+        rejected=subprocess.run(args+["global-send"],input=b'{"body":"bad","path":"../escape"}',capture_output=True)
+        self.assertNotEqual(rejected.returncode,0)
+        self.assertEqual(len(self.store.global_messages()["messages"]),1)
     def test_http(self):
         # Ephemeral port allowed only in direct tests; CLI restricts service to 8765.
         with Bridge(self.store,self.auth,{"127.0.0.1","mac.example.ts.net"},0) as server:
@@ -162,6 +210,8 @@ class BridgeTests(unittest.TestCase):
                     return result
                 self.assertEqual(request("GET","/v1/health"),(200,{"ok":True}))
                 self.assertEqual(request("GET","/v1/snapshot")[0],401)
+                self.assertEqual(request("GET","/v1/coordinator/messages")[0],401)
+                self.assertEqual(request("POST","/v1/coordinator/messages",{"body":"not allowed"})[0],401)
                 self.assertEqual(request("GET","/v1/health",host="evil.test")[0],400)
                 self.assertEqual(request("GET","/v1/health",extra={"Origin":"https://evil.test"})[0],400)
                 code=self.auth.pair_code()["code"]
@@ -171,6 +221,14 @@ class BridgeTests(unittest.TestCase):
                 self.assertEqual(request("GET","/v1/snapshot",token=token,host="mac.example.ts.net")[0],200)
                 for path in ("/v1/projects/../agents/a/messages","/v1/projects/%2e%2e/agents/a/messages","//v1/snapshot"):
                     self.assertEqual(request("GET",path,token=token)[0],400)
+                global_route="/v1/coordinator/messages"
+                status,data=request("POST",global_route,{"body":"global queue"},token)
+                self.assertEqual(status,202)
+                self.assertEqual(data["message"]["status"],"queued")
+                self.assertEqual(request("GET",global_route,token=token)[1]["messages"][0]["body"],"global queue")
+                self.assertEqual(request("POST",global_route,{"body":"bad","path":"outside"},token)[0],400)
+                self.assertEqual(request("POST","/v1/coordinator/claims",{"body":"not allowed"},token)[0],404)
+                self.assertEqual(request("POST","/v1/projects/.coordinator/agents/a/messages",{"body":"not allowed"},token)[0],404)
                 route="/v1/projects/p/agents/a/messages"
                 status,data=request("POST",route,{"body":"queued remotely"},token)
                 self.assertEqual(status,202)

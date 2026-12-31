@@ -70,13 +70,6 @@ final class RemoteAdminModel: ObservableObject {
         let code = pair.code
         return RemoteEndpoint("https://" + host)?.pairingURI(code: code)
     }
-    private var stateRoot: URL {
-        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
-        return base.appendingPathComponent("Agent Suite", isDirectory: true)
-            .appendingPathComponent("RemoteBridge", isDirectory: true)
-            .appendingPathComponent(Bundle.main.bundleIdentifier ?? "local.agentsuite.desktop", isDirectory: true)
-    }
     private func runner<T: Decodable>(_ action: String, as type: T.Type, completion: @escaping (T?) -> Void) {
         guard !coordinatorBusy, let script = runnerScript, action == "status" else { return }
         coordinatorBusy = true
@@ -112,15 +105,7 @@ final class RemoteAdminModel: ObservableObject {
         return c.projectID == projectID && c.agentID == coordinatorID
     }
     private func process(root: URL, args: [String]) throws -> Process {
-        guard let bridge = Bundle.main.resourceURL?.appendingPathComponent("RemoteBridge/bridge.py"),
-              bridge.standardizedFileURL.path == bridge.resolvingSymlinksInPath().path,
-              (try? bridge.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else {
-            throw CocoaError(.fileNoSuchFile)
-        }
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-        p.arguments = ["-I", bridge.path, "--root", root.path, "--state-dir", stateRoot.path] + args
-        return p
+        try RemoteBridgeResources.process(root: root, args: args)
     }
     func start(root: URL) {
         guard !running, !busy, let endpoint else { return }

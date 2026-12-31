@@ -1,5 +1,12 @@
 # Changelog
 
+## macOS 1.6 / iOS 0.2.1 — Public previews
+
+- Global coordinator chat independent of project selection, authenticated queue, real delivery and replies, and visible project registration.
+- iPhone: compact native chat status, Liquid Glass composer on supported iOS, keyboard dismissal button and interactive scrolling.
+- Existing pairing identity and token schema preserved. Local private HTTPS verified; a paired iPhone sent a global message with 0.2.0.
+- Synthetic bridge, transport and local runner tests passed. No unattended remote code execution. Public distributions do not include the host-specific Codex coordinator runner. The iOS IPA needs valid signing; iOS 0.2.1 physical UI remains untested.
+
 ## macOS 1.5 / iOS 0.1.0 — Public previews
 
 - Mac administration for private iPhone pairing, expiring QR/eight-digit code, linked device management and revocation.

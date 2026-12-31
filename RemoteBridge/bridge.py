@@ -310,6 +310,77 @@ class Store:
                 out.append(reply)
         return out
 
+    def global_coordinator(self):
+        try:
+            with directory(self.root,(".coordinator",)) as fd:
+                c = field_record(get_record(fd,"coordinator.json"),
+                    ("id","displayName","provider","model","status","updatedAt"),("task","detail"))
+                if not c or not good_id(c["id"]):
+                    return None
+                date_key(c["updatedAt"])
+                return c
+        except (OSError,ValueError,OverflowError):
+            return None
+
+    def global_messages(self):
+        def question(r,mid):
+            q = field_record(r,("id","author","body","createdAt"),("replyTo",))
+            if not q or not good_uuid(mid) or q["id"] != mid or q["author"] != "user" or q["replyTo"] is not None:
+                return None
+            try:
+                date_key(q["createdAt"])
+                return q
+            except (ValueError,OverflowError):
+                return None
+        def claim(r,mid):
+            c = field_record(r,("id","coordinatorID","claimedAt"))
+            if not c or c["id"] != mid or not good_uuid(mid) or not good_id(c["coordinatorID"]):
+                return None
+            try:
+                date_key(c["claimedAt"])
+                return c
+            except (ValueError,OverflowError):
+                return None
+        def reply(r,mid):
+            a = field_record(r,("id","requestID","coordinatorID","author","body","createdAt","replyTo"))
+            if not a or a["requestID"] != mid or a["replyTo"] != mid or not good_uuid(a["id"]) or not good_id(a["coordinatorID"]) or a["author"] != "agent":
+                return None
+            try:
+                date_key(a["createdAt"])
+                return a
+            except (ValueError,OverflowError):
+                return None
+        key = lambda q:(date_key(q["createdAt"]),q["id"])
+        questions = sorted(self.records((".coordinator","messages"),question,cap=MESSAGE_WINDOW,window_key=key),key=key)
+        ids = {q["id"] for q in questions}
+        claims = {c["id"]:c for c in self.records((".coordinator","claims"),claim,ids=ids)}
+        replies = {a["requestID"]:a for a in self.records((".coordinator","replies"),reply,ids=ids)}
+        out, used, total = [], set(ids), 0
+        for q in questions:
+            c,a = claims.get(q["id"]),replies.get(q["id"])
+            if c and date_key(c["claimedAt"]) < date_key(q["createdAt"]):
+                c = None
+            if not c or not a or a["coordinatorID"] != c["coordinatorID"] or a["id"] in used or date_key(a["createdAt"]) < date_key(c["claimedAt"]):
+                a = None
+            item = self.public_message(q,"answered" if a else "delivered" if c else "queued")
+            total += len(json_bytes(item))
+            out.append(item)
+            if a:
+                item = self.public_message(a,"answered")
+                total += len(json_bytes(item))
+                out.append(item)
+                used.add(a["id"])
+            if total > MAX_OUTPUT:
+                raise APIError(413,"response_too_large")
+        return {"coordinator":self.global_coordinator(),"messages":out}
+
+    def send_global(self,body):
+        if not isinstance(body,str) or not body.strip() or not safe_text(body.strip()):
+            raise APIError(400,"invalid_body")
+        m = {"id":str(uuid.uuid4()),"author":"user","body":body.strip(),"createdAt":iso(),"replyTo":None}
+        self.write_queued((".coordinator","messages"),m)
+        return self.public_message(m,"queued")
+
     def ensure_target(self,pid,aid,profile):
         p = self.project(pid)
         if not p or not any(a["id"] == aid for a in (self.profiles(pid) if profile else self.agents(pid))):
@@ -327,6 +398,10 @@ class Store:
         if not profile:
             m["replyTo"] = None
         location = (pid,"profile-messages" if profile else "messages",aid)
+        self.write_queued(location,m)
+        return self.public_message(m,"queued")
+
+    def write_queued(self,location,m):
         with directory(self.root,location,create=True) as fd:
             # Bound physical occupancy before creating a new immutable record.
             # Remote calls are serialized by Auth.queue_message.
@@ -347,7 +422,6 @@ class Store:
                 os.link(temp,name,src_dir_fd=fd,dst_dir_fd=fd,follow_symlinks=False)
             finally:
                 os.unlink(temp,dir_fd=fd)
-        return self.public_message(m,"queued")
 
 class Auth:
     def __init__(self,state):
@@ -394,6 +468,11 @@ class Auth:
             finally:
                 db.close()
 
+    def queue_global(self,store,body):
+        if not isinstance(body,str) or not body.strip() or not safe_text(body.strip()):
+            raise APIError(400,"invalid_body")
+        return self.reserve_and_write(lambda:store.send_global(body))
+
     def queue_message(self,store,pid,aid,profile,body):
         # Serialize all remote writes, including across bridge processes that
         # share the same state. Conservatively reserve the quota before the
@@ -402,12 +481,15 @@ class Auth:
         store.ensure_target(pid,aid,profile)
         if not isinstance(body,str) or not body.strip() or not safe_text(body.strip()):
             raise APIError(400,"invalid_body")
+        return self.reserve_and_write(lambda:store.send(pid,aid,profile,body))
+
+    def reserve_and_write(self,writer):
         with self.transaction() as db:
             if db.execute("SELECT count FROM write_quota WHERE id=1").fetchone()[0] >= MAX_REMOTE_WRITES:
                 raise APIError(429,"queue_full")
             db.execute("UPDATE write_quota SET count=count+1 WHERE id=1")
         with self.transaction():
-            return store.send(pid,aid,profile,body)
+            return writer()
 
     def pair_code(self):
         code = f"{secrets.randbelow(100_000_000):08d}"
@@ -544,6 +626,13 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/v1/snapshot" and method == "GET":
                 self.respond(200,store.snapshot())
                 return
+            if self.path == "/v1/coordinator/messages":
+                if method == "POST":
+                    body = self.data(("body",))["body"]
+                    self.respond(202,{"message":auth.queue_global(store,body)})
+                else:
+                    self.respond(200,store.global_messages())
+                return
             parts = self.path.split("/")
             if len(parts) != 7 or parts[1:3] != ["v1","projects"] or not good_id(parts[3]) or parts[4] not in ("agents","profiles") or not good_id(parts[5]) or parts[6] != "messages":
                 raise APIError(404,"not_found")
@@ -578,6 +667,8 @@ def main(argv=None):
     serve.add_argument("--host",action="append",default=[])
     sub.add_parser("pair-code")
     sub.add_parser("devices")
+    sub.add_parser("global-read")
+    sub.add_parser("global-send")
     sub.add_parser("revoke").add_argument("--device",required=True)
     args = parser.parse_args(argv)
     try:
@@ -592,12 +683,28 @@ def main(argv=None):
             with Bridge(Store(args.root),auth,hosts,args.port) as bridge:
                 bridge.serve_forever()
             return 0
-        result = auth.pair_code() if args.action=="pair-code" else auth.devices() if args.action=="devices" else auth.revoke(args.device)
+        if args.action == "global-read":
+            result = Store(args.root).global_messages()
+        elif args.action == "global-send":
+            raw = sys.stdin.buffer.read(MAX_BODY+1)
+            if len(raw) > MAX_BODY:
+                raise APIError(413,"request_too_large")
+            value = parse_json(raw)
+            if not isinstance(value,dict) or set(value) != {"body"}:
+                raise APIError(400,"invalid_request")
+            result = {"message":auth.queue_global(Store(args.root),value["body"])}
+        else:
+            result = auth.pair_code() if args.action=="pair-code" else auth.devices() if args.action=="devices" else auth.revoke(args.device)
+        if len(json_bytes(result)) > MAX_OUTPUT:
+            raise APIError(413,"response_too_large")
         print(json_bytes(result).decode("utf-8"))
         return 0
     except KeyboardInterrupt:
         return 0
-    except (APIError,OSError,ValueError,sqlite3.Error):
+    except APIError as error:
+        print(json_bytes({"error":error.code}).decode("utf-8"),file=sys.stderr)
+        return 1
+    except (OSError,ValueError,sqlite3.Error,UnicodeError,RecursionError):
         print('{"error":"unavailable"}',file=sys.stderr)
         return 1
 
