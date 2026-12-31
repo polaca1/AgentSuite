@@ -1,0 +1,15 @@
+.DS_Store
+dist/
+build/
+DerivedData/
+*.app
+*.dmg
+*.zip
+*.xcuserstate
+__pycache__/
+*.pyc
+.env
+.env.*
+credentials*
+secrets*
+.agent-suite/
