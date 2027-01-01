@@ -68,9 +68,13 @@ Tests use synthetic records in fresh temporary directories, not your actual mail
 
 Agent Suite permite consultar proyectos, coordinadores, modelos, agentes y bots desde una interfaz nativa. El primer inicio está vacío: elige una carpeta de datos privada, comparte el skill y registra tus agentes reales. Las preguntas quedan en cola hasta recibir una respuesta auténtica; no se ejecutan modelos automáticamente. Usa `--root` en el helper si elegiste una carpeta personalizada.
 
+## License
+
+Agent Suite's original source code and documentation are licensed under the [MIT License](LICENSE). Third-party software, SDKs, services, and trademarks remain subject to their own terms.
+
 ## Project status
 
-Public release candidate. An optional Apple Silicon preview is experimental and has not been manually play-tested; build from source when possible. The source is shared for inspection; no open-source license has been granted in this repository yet. No screenshots are included because the available working data is private.
+Public release candidate. An optional Apple Silicon preview is experimental and has not been manually play-tested; build from source when possible. No screenshots are included because the available working data is private.
 
 Design references: [Apple HIG: onboarding](https://developer.apple.com/design/human-interface-guidelines/onboarding), [GitHub: about READMEs](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-readmes).
 
